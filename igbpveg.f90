@@ -2375,9 +2375,9 @@ logical, dimension(sibdim(1),sibdim(2)) :: sermsk
 integer ilon,ilat,pxy(2)
 real nsum
 
-sermsk=.true.
+sermsk=.false.
 do ilon=0,num
-  sermsk=sermsk.and.(dataout(:,:,ilon)>0.)
+  sermsk=sermsk.or.(dataout(:,:,ilon)>0.)
 end do
 if (.not.any(sermsk)) return
 
@@ -2723,7 +2723,7 @@ do j = 1,sibdim(2)
               newlai(1)=newlai(1)+vfrac(i,j,n)*vlai(i,j,n)*mapfrac(iv,k)*fneedlebroad
               newgrid(18)=newgrid(18)+vfrac(i,j,n)*mapfrac(iv,k)*(1.-fneedlebroad)
               newlai(18)=newlai(18)+vfrac(i,j,n)*vlai(i,j,n)*mapfrac(iv,k)*(1.-fneedlebroad)
-            else if ( iv_new<-100 .and.iv_new>-109 ) then
+            else if ( iv_new<-100 .and.iv_new>-200 ) then
               ! urban
             else if ( iv_new/=0 ) then
               write(6,*) "ERROR: Unknown index ",iv_new
@@ -2739,7 +2739,7 @@ do j = 1,sibdim(2)
       sermask = .true.
       if ( change_landuse/='' ) then
         ! C3 and C4 crops
-        sermask(6:7) = .false.
+        sermask(6:7) = .false. ! will grow grassland to represent crops and grazing
         ipos = count( newgrid(:)>0. )
         do while ( ipos>natural_maxtile+2 )
           pos = minloc(newgrid(:), newgrid(:)>0. .and. sermask)

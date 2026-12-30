@@ -1291,8 +1291,8 @@ Do ilat=1,lldim_30(2)
       nsum=count(sermask)
       if ( nsum>0 ) then
         coverout(ilon,ilat,indx)=coverout(ilon,ilat,indx) &
-            +sum(databuffer(llint_301+1:llint_301+nscale_30,1:nscale_30),mask=sermask)/real(nsum)  
-      end if
+            +sum(databuffer(llint_301+1:llint_301+nscale_30,1:nscale_30),mask=sermask)/real(nsum)
+      end if  
     End Do
 !$OMP END PARALLEL DO    
     
@@ -1345,8 +1345,9 @@ else
   mthrng=1
 end if
 
-coverout=0
+coverout=0.
 countn=0
+ncount=0
 
 Write(6,*) "Read USGS + LAI data (stream)"
 
@@ -1456,10 +1457,10 @@ Real callon,callat
 Integer, dimension(1:sibdim(1),1:sibdim(2)), intent(out) :: countn
 integer, dimension(class_num), intent(in) :: mapjveg
 Integer(kind=1), dimension(1:86400) :: databuffer
-Integer(kind=1), dimension(1:21600) :: datatemp
+Integer(kind=1), dimension(1:10800) :: datatemp
 Integer(kind=1), dimension(1:86400,1:12) :: lbuff
 integer, dimension(86400) :: i4databuffer
-integer, dimension(21600) :: i4datatemp
+integer, dimension(10800) :: i4datatemp
 integer, dimension(1:sibdim(1),1:sibdim(2),0:num) :: ncount
 Integer ilat,ilon,lci,lcj,nface,ctmp,ltmp,mthrng,imth,lrp,nlrp,k
 integer ntmp,ix,iy,tix,tiy,vegtmp,i
@@ -1476,8 +1477,9 @@ else
   mthrng=1
 end if
 
-coverout=0
+coverout=0.
 countn=0
+ncount = 0
 
 Write(6,*) "Read MODIS + LAI data (stream)"
 
@@ -1745,6 +1747,7 @@ Real, dimension(sibdim(1),sibdim(2),0:2), intent(out) :: coverout
 Real aglon,aglat,alci,alcj
 Real callon,callat,cpos
 Integer, dimension(sibdim(1),sibdim(2)), intent(out) :: countn
+integer, dimension(sibdim(1),sibdim(2),0:2) :: ncount
 real, dimension(1440) :: databuffer
 Integer ilat,ilon,lci,lcj,nface,i,n,indx,iposa,iposb
 integer varid, ierr, rectime, dimid, yyyy, dimlen
@@ -1752,8 +1755,9 @@ integer, intent(in) :: ncid
 character(len=*), intent(in) :: changefilename
 character(len=32) units
 
-coverout=0
-countn=0
+coverout = 0.
+countn = 0
+ncount = 0
 
 Write(6,*) "Read change data (stream)"
 
@@ -1762,7 +1766,7 @@ ierr = nf90_get_att(ncid,varid,"units",units)
 iposa = index(trim(units),'since')
 iposa = iposa + 5 ! skip 'since'
 iposb = index(trim(units(iposa:)),'-')
-iposb = iposb - 2 ! remove '-'
+iposb = iposa + iposb - 2 ! remove '-'
 read(units(iposa:iposb),FMT=*,iostat=ierr) yyyy
 if ( ierr/=0 ) then
   write(6,*) "ERROR: Cannot read time units. Expecting year but found ",units(iposa:iposb)
@@ -1828,7 +1832,8 @@ Do ilat=1,720
       cpos = databuffer(ilon)
       if ( cpos>=0. .or. cpos<=1. ) then
         coverout(lci,lcj,indx) = coverout(lci,lcj,indx) + cpos 
-        countn(lci,lcj) = countn(lci,lcj) + 1
+        ncount(lci,lcj,indx) = ncount(lci,lcj,indx) + 1
+        countn(lci,lcj)=1
       end if
       
     End Do
@@ -1836,6 +1841,13 @@ Do ilat=1,720
   end do
   
 End Do
+
+do lcj=1,sibdim(2)
+  do lci=1,sibdim(1)
+    ncount(lci,lcj,0:2)=sum(ncount(lci,lcj,0:2))
+  end do
+end do
+coverout=coverout/real(max(ncount,1))
 
 Return
 End
@@ -2481,6 +2493,10 @@ if ( datafilename/='' ) then
   if ( ovegfrac ) then
     ivegstart=0
     ivegend=class_num
+    if ( class_num/=17 ) then
+      write(6,*) "ERROR: ovegfrac=.true. requires class_num=17"
+      stop
+    end if
   endif
   do ivegfrac = ivegstart,ivegend
     select case(ivegfrac)
@@ -2579,182 +2595,74 @@ if ( datafilename/='' ) then
     !---------- using frac ------------
     ! loop over all datappoints in user landcover dataset
     ! here assumes regular lon/lat grid
-    if ( ovegfrac ) then
-      !$OMP PARALLEL DO SCHEDULE(STATIC) DEFAULT(NONE) SHARED(dimlen,latin,lonin,sibdim,lcmap) &
-      !$OMP   PRIVATE(j,aglat,i,aglon,alci,alcj,nface,lci,lcj)
-      do j = 1,dimlen(2)
-        aglat = latin(j)
-        do i = 1,dimlen(1)
-          aglon = lonin(i)  
-          call lltoijmod(aglon,aglat,alci,alcj,nface)
-          lci = nint(alci)
-          lcj = nint(alcj)
-          lcj = lcj + nface*sibdim(1)
-          lcmap(i,j,1) = lci
-          lcmap(i,j,2) = lcj
-        end do
-      end do
-      !$OMP END PARALLEL DO  
-
-      !$OMP PARALLEL DO SCHEDULE(STATIC) PRIVATE(jj,j,i,lci,lcj,jlcn,jlcx) &
-      !$OMP   PRIVATE(ilcn,ilcx,dx,dy,dgridin,inc,vegtmp,iveg,k)
-      do jj = 1,sibdim(2)
-        do j = 1,dimlen(2)
-          do i = 1,dimlen(1)
-            lci = lcmap(i,j,1)
-            lcj = lcmap(i,j,2)
-            if ( lcj==jj ) then
-              !---------- using frac ------------
-              !tmp index holders
-              jlcn=max(j-1,1)
-              jlcx=min(j+1,dimlen(2))
-              ilcn=max(i-1,1)
-              ilcx=min(i+1,dimlen(1))
-
-              ! assuming lon/lat input grid
-              ! dy = dlat*circe/360.
-              ! dx = cos(lat)*dlon*circe/360.
-              dy = circe*abs(latin(jlcx)-latin(jlcn))/(360.*real(jlcx-jlcn))
-              dx = cos(aglat*3.14159/180.)*circe*abs(lonin(ilcx)-lonin(ilcn))/(360.*real(ilcx-ilcn))
-              dgridin=max(dx,dy)
-              ! how much to increment (+/-) to ensure finding data within model grid box
-              !i.e. need to search at least 5 grid points of input 5km grid for model 1 km grid
-              inc=int(dgridin/grid(lci,lcj)/2)+1
-              ilcn=max(1,lci-inc)
-              ilcx=min(sibdim(1),lci+inc)
-              jlcn=max(1,lcj-nface*sibdim(1)-inc)+nface*sibdim(1)
-              jlcx=min(sibdim(1),lcj-nface*sibdim(1)+inc)+nface*sibdim(1)
-
-              !==============================================
-              do lcj = min(jlcn , jlcx),max(jlcn , jlcx)
-                do lci = min(ilcn , ilcx),max(ilcn , ilcx)
-                  !==============================================
-                  vegtmp = ivegfrac ! if using veg fractions - index of vegtype, specified in loop
-                  !---------- using frac ------------
-                  if ( lci .eq. diaglci .and. lcj .eq. diaglcj ) then
-                    write(6,*)"inc=",inc,dgridin,dx,dy
-                    write(6,*)"inx,jnx=",ilcn,ilcx,jlcn,jlcx
-                  endif
-                  if ( vegtmp==0 ) then
-                    iveg=0
-                  else if ( mapjveg(max(min(vegtmp,class_num),1))==vegtmp ) then
-                    iveg=max(min(vegtmp,class_num),1)
-                  else if ( found_missing .and. vegtmp==missing_int ) then
-                    ! missing
-                    iveg = -1 
-                  else
-                    iveg = -1
-                    do k = 1,class_num
-                      if ( mapjveg(k)==coverin(i,j) ) then
-                        iveg = k
-                        exit
-                      end if
-                    end do
-                    if ( iveg==-1 ) then
-                      write(6,*) "ERROR: land_cover data is not defined in mapping data"
-                      write(6,*) "Invalid land_cover index ",iveg,coverin(i,j)," at lat,lon=",latin(j),lonin(i)
-                      write(6,*) "Valid indices are ",mapjveg(1:class_num)
-                      call finishbanner
-                      stop -1
-                    end if
-                  end if
-                  !---------- using frac ------------
-                  if ( iveg>=0 .and. iveg<=class_num ) then
-                    if ( coverin(i,j) .le. 100 ) then ! to avoid 255 when not defined, here coverin is % for this vegtype
-                      countlocal(lci,lcj) = countlocal(lci,lcj) + 1 ! total number of hits for this gridbox
-                      datalocal(lci,lcj,iveg) = datalocal(lci,lcj,iveg) + coverin(i,j)/100. ! here coverin is % for this vegtype
-                      countfrac(lci,lcj,iveg) = countfrac(lci,lcj,iveg) + 1 ! number of hits for this gribbox and vegtype
-                    endif
-                  end if
-                  if ( lci .eq. diaglci .and. lcj .eq. diaglcj ) then
-                    write(6,*)"lci,lcj,iveg,countlocal,datalocal,countfrac"
-                    write(6,*)lci,lcj,iveg,countlocal(lci,lcj),datalocal(lci,lcj,iveg),countfrac(lci,lcj,iveg)
-                    write(6,*)"coverin,i,j=",coverin(i,j),i,j,aglon,aglat
-                  endif
-
-                end do ! ilc
-              end do ! jlc
-              !---------- using frac ------------
-            end if 
-          end do ! i
-        end do ! j
-        if ( mod(jj,sibdim(2)/10)==0 .or. jj==sibdim(2) ) then
-          write(6,*) "User land_cover ",jj,"/",sibdim(2)
-        end if
-      end do   
-      !$OMP END PARALLEL DO      
-
-    else ! ovegfrac ..else..
   
-      !$OMP PARALLEL DO SCHEDULE(STATIC) DEFAULT(NONE) SHARED(dimlen,latin,lonin,sibdim,lcmap) &
-      !$OMP   PRIVATE(j,aglat,i,aglon,alci,alcj,nface,lci,lcj)
-      do j = 1,dimlen(2)
-        aglat = latin(j)
-        do i = 1,dimlen(1)
-          aglon = lonin(i)  
-          call lltoijmod(aglon,aglat,alci,alcj,nface)
-          lci = nint(alci)
-          lcj = nint(alcj)
-          lcj = lcj + nface*sibdim(1)
-          lcmap(i,j,1) = lci
-          lcmap(i,j,2) = lcj
-        end do
+    !$OMP PARALLEL DO SCHEDULE(STATIC) DEFAULT(NONE) SHARED(dimlen,latin,lonin,sibdim,lcmap) &
+    !$OMP   PRIVATE(j,aglat,i,aglon,alci,alcj,nface,lci,lcj)
+    do j = 1,dimlen(2)
+      aglat = latin(j)
+      do i = 1,dimlen(1)
+        aglon = lonin(i)  
+        call lltoijmod(aglon,aglat,alci,alcj,nface)
+        lci = nint(alci)
+        lcj = nint(alcj)
+        lcj = lcj + nface*sibdim(1)
+        lcmap(i,j,1) = lci
+        lcmap(i,j,2) = lcj
       end do
-      !$OMP END PARALLEL DO
+    end do
+    !$OMP END PARALLEL DO
       
-      !$OMP PARALLEL DO SCHEDULE(STATIC) PRIVATE(jj,j,i,lci,lcj,nface,vegtmp) &
-      !$OMP   PRIVATE(iveg,k)
-      do jj = 1,sibdim(2)
-        do j = 1,dimlen(2)
-          do i = 1,dimlen(1)
-            lci = lcmap(i,j,1)
-            lcj = lcmap(i,j,2)
-            if ( lcj==jj ) then
-              !==============================================
-              vegtmp = coverin(i,j)  ! if using landtype - index of vegtype, from read 
-              if ( vegtmp==0 ) then
-                iveg=0
-              else if ( mapjveg(max(min(vegtmp,class_num),1))==vegtmp ) then
-                iveg=max(min(vegtmp,class_num),1)
-              else if ( found_missing .and. vegtmp==missing_int ) then
-                ! missing
-                iveg = -1 
-              else
-                iveg = -1
-                do k = 1,class_num
-                  if ( mapjveg(k)==coverin(i,j) ) then
-                    iveg = k
-                    exit
-                  end if
-                end do
-                if ( iveg==-1 ) then
-                  write(6,*) "ERROR: land_cover data is not defined in mapping data"
-                  write(6,*) "Invalid land_cover index ",iveg,coverin(i,j)," at lat,lon=",latin(j),lonin(i)
-                  write(6,*) "Valid indices are ",mapjveg(1:class_num)
-                  call finishbanner
-                  stop -1
+    !$OMP PARALLEL DO SCHEDULE(STATIC) PRIVATE(jj,j,i,lci,lcj,nface,vegtmp) &
+    !$OMP   PRIVATE(iveg,k)
+    do jj = 1,sibdim(2)
+      do j = 1,dimlen(2)
+        do i = 1,dimlen(1)
+          lci = lcmap(i,j,1)
+          lcj = lcmap(i,j,2)
+          if ( lcj==jj ) then
+            !==============================================
+            vegtmp = coverin(i,j)  ! if using landtype - index of vegtype, from read 
+            if ( vegtmp==0 ) then
+              iveg=0
+            else if ( mapjveg(max(min(vegtmp,class_num),1))==vegtmp ) then
+              iveg=max(min(vegtmp,class_num),1)
+            else if ( found_missing .and. vegtmp==missing_int ) then
+              ! missing
+              iveg = -1 
+            else
+              iveg = -1
+              do k = 1,class_num
+                if ( mapjveg(k)==coverin(i,j) ) then
+                  iveg = k
+                  exit
                 end if
+              end do
+              if ( iveg==-1 ) then
+                write(6,*) "ERROR: land_cover data is not defined in mapping data"
+                write(6,*) "Invalid land_cover index ",iveg,coverin(i,j)," at lat,lon=",latin(j),lonin(i)
+                write(6,*) "Valid indices are ",mapjveg(1:class_num)
+                call finishbanner
+                stop -1
               end if
-              if ( iveg>=0 ) then
-                datalocal(lci,lcj,iveg) = datalocal(lci,lcj,iveg) + 1. 
-                countlocal(lci,lcj) = countlocal(lci,lcj) + 1
-              else 
-                ! missing value.
-                datalocal(lci,lcj,1:class_num) = datalocal(lci,lcj,1:class_num) + dataout(lci,lcj,1:class_num)  
-                countlocal(lci,lcj) = countlocal(lci,lcj) + 1
-              end if 
+            end if
+            if ( iveg>=0 ) then
+              datalocal(lci,lcj,iveg) = datalocal(lci,lcj,iveg) + 1. 
+              countlocal(lci,lcj) = countlocal(lci,lcj) + 1
+            else 
+              ! missing value.
+              datalocal(lci,lcj,1:class_num) = datalocal(lci,lcj,1:class_num) + dataout(lci,lcj,1:class_num)  
+              countlocal(lci,lcj) = countlocal(lci,lcj) + 1
+            end if 
 
-            end if  
-          end do ! i
-        end do ! j  
-        if ( mod(jj,sibdim(2)/10)==0 .or. jj==sibdim(2) ) then
-          write(6,*) "User land_cover ",jj,"/",sibdim(2)
-        end if
-      end do
-      !$OMP END PARALLEL DO
-  
-    end if
-  
+          end if  
+        end do ! i
+      end do ! j  
+      if ( mod(jj,sibdim(2)/10)==0 .or. jj==sibdim(2) ) then
+        write(6,*) "User land_cover ",jj,"/",sibdim(2)
+      end if
+    end do
+    !$OMP END PARALLEL DO
+ 
   enddo ! ivegfrac=0,class_num
   
   ! Average LAI before redistributing vegetation classes

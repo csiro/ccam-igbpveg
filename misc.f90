@@ -1,6 +1,6 @@
 ! Conformal Cubic Atmospheric Model
     
-! Copyright 2015-2023 Commonwealth Scientific Industrial Research Organisation (CSIRO)
+! Copyright 2015 Commonwealth Scientific Industrial Research Organisation (CSIRO)
     
 ! This file is part of the Conformal Cubic Atmospheric Model (CCAM)
 !
@@ -69,17 +69,17 @@ Select Case(inunit)
   Case('minute')
     actunit='hour'
     If (inverse.EQ.1) Then
-      x=x*60.
-    Else
       x=x/60.
+    Else
+      x=x*60.
     End If
 
   Case('minutes')
     actunit='hour'
     If (inverse.EQ.1) Then
-      x=x*60.
-    Else
       x=x/60.
+    Else
+      x=x*60.
     End If
   
   Case('hour')
@@ -101,9 +101,9 @@ Select Case(inunit)
   Case('hPa')
     actunit='Pa'  
     If (inverse.EQ.1) Then
-      x=x*100.
-    Else
       x=x/100.
+    Else
+      x=x*100.
     End If
   
   Case('meters')
@@ -153,9 +153,9 @@ Select Case(inunit)
   Case('C')
     actunit='K'
     If (inverse.EQ.1) Then
-      x=x+273.16
-    Else
       x=x-273.16
+    Else
+      x=x+273.16
     End If
 
   Case('gpm')
@@ -165,25 +165,25 @@ Select Case(inunit)
   Case('m2/s2', 'm2 s-2')
     actunit='gpm'
     If (inverse.EQ.1) Then
-      x=x/0.98
+      x=x*0.980616
     Else
-      x=x*0.98
+      x=x/0.980616
     End If
 
   Case('kg/m^2/s', 'kg m-2 s-1')
     actunit='mm/hr'
     If (inverse.EQ.1) Then
-      x=x*3600.
-    Else
       x=x/3600.
+    Else
+      x=x*3600.
     End If
   
   Case('mm/day', 'mm day-1')
     actunit='mm/hr'
     If (inverse.EQ.1) Then
-      x=x/24.
-    Else
       x=x*24.
+    Else
+      x=x/24.
     End If
  
   Case('mm/hr', 'mm hr-1')
@@ -214,10 +214,10 @@ Select Case(inunit)
   
 End Select
 
-If (inverse.EQ.1) Then
+If (inverse==1) Then
   baseunit=actunit
 Else
-  If ((baseunit.NE.actunit).AND.(actunit.NE.'none')) Then
+  If ((baseunit/=actunit).AND.(actunit/='none')) Then
     Write(6,*) "ERROR: Mismatched units ",trim(baseunit)," and ",trim(actunit)
     call finishbanner
     Stop -1
@@ -397,19 +397,16 @@ Integer, dimension(3), intent(in) :: arrsize
 Real, dimension(arrsize(1),arrsize(2),arrsize(3)), intent(in) :: inlvl
 Real, dimension(arrsize(3)), intent(in) :: outlvl
 Real, dimension(arrsize(1),arrsize(2),arrsize(3)), intent(inout) :: arrdata
-Real, dimension(arrsize(3)) :: rtmp1, rtmp2
 Real, dimension(arrsize(3)) :: tempdata
 Integer i,j,k
 
-Do j = 1,arrsize(2)
-  Do i = 1,arrsize(1)
+Do j=1,arrsize(2)
+  Do i=1,arrsize(1)
     ! Interpolate between levels
-    rtmp1(:) = arrdata(i,j,:)
-    rtmp2(:) = inlvl(i,j,:)
-    Do k = 1,arrsize(3)
-      Call lineintp(rtmp1,rtmp2,outlvl(k),tempdata(k),arrsize(3))
+    Do k=1,arrsize(3)
+      Call lineintp(arrdata(i,j,:),inlvl(i,j,:),outlvl(k),tempdata(k),arrsize(3))
     End Do
-    arrdata(i,j,:) = tempdata
+    arrdata(i,j,:)=tempdata
   End Do
 End Do
 
@@ -458,26 +455,24 @@ Integer apos(1),bpos(1)
 Real m
 
 If (posout<Minval(posin)) Then
-  bpos = minloc( posin )
-  oval = dataval( bpos(1) )
-
+  Write(6,*) "ERROR: Must extrapolate below lowest value"
+  call finishbanner
+  Stop -1
 Else If (posout>Maxval(posin)) Then
-  apos = maxloc( posin )
-  oval = dataval( apos(1) )
+  Write(6,*) "ERROR: Must extrapolate above highest value"
+  call finishbanner
+  Stop -1
+end if
 
-Else
-  
-  ! interpolate
-  bpos=Minloc(posin,posin>=posout)
-  apos=Maxloc(posin,posin<=posout)
-  If (apos(1)==bpos(1)) Then
-    oval=dataval(apos(1))
-  Else 
-    m=(dataval(bpos(1))-dataval(apos(1)))/(posin(bpos(1))-posin(apos(1)))
-    oval=m*(posout-posin(apos(1)))+dataval(apos(1))
-  End If
-  
-End if
+! interpolate
+bpos=Minloc(posin,posin>=posout)
+apos=Maxloc(posin,posin<=posout)
+If (apos(1)==bpos(1)) Then
+  oval=dataval(apos(1))
+Else 
+  m=(dataval(bpos(1))-dataval(apos(1)))/(posin(bpos(1))-posin(apos(1)))
+  oval=m*(posout-posin(apos(1)))+dataval(apos(1))
+End If
 
 Return
 End
